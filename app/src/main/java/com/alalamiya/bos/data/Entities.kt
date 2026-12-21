@@ -49,7 +49,8 @@ data class Account(
     val code: String,
     val name: String,
     val type: String,                 // asset, liability, equity, income, expense
-    val parentId: Long? = null
+    val parentId: Long? = null,
+    @ColumnInfo(defaultValue = "''") val groupName: String = ""   // التصنيف (من قائمة التصنيفات)
 )
 
 @Entity(tableName = "journal_entries", indices = [Index("date")])

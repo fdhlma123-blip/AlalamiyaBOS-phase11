@@ -162,7 +162,8 @@ fun BarcodeScreen(db: BosDatabase) {
                                     db.items().update(item.copy(barcode = code))
                                 }
                                 if (BarcodeLabels.code128(code) == null) { skipped++; continue }
-                                repeat(counts[item.id] ?: 0) { labels.add(item.name to code) }
+                                val n = counts[item.id] ?: 0
+                                repeat(n) { labels.add(item.name to code) }
                             }
                             if (labels.isEmpty()) null to "لا توجد باركودات صالحة (Code128 يقبل الأحرف والأرقام الإنجليزية فقط)"
                             else BarcodeLabels.write(ctx, labels) to (if (skipped > 0) "تم تخطي $skipped صنف لباركوده غير صالح" else null)

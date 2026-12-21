@@ -30,6 +30,7 @@ interface CustomerDao {
     @Query("SELECT * FROM customers WHERE dueDate IS NOT NULL AND balance > 0 ORDER BY dueDate") fun observeWithDue(): Flow<List<Customer>>
     @Query("SELECT * FROM customers WHERE dueDate IS NOT NULL AND dueDate <= :until AND balance > 0 ORDER BY dueDate") suspend fun dueCustomers(until: Long): List<Customer>
     @Update suspend fun update(c: Customer)
+    @Query("UPDATE customers SET groupName = :g WHERE id = :id") suspend fun setGroup(id: Long, g: String)
     @Delete suspend fun delete(c: Customer)
 }
 
@@ -78,7 +79,7 @@ interface AccountDao {
     @Query("SELECT * FROM accounts ORDER BY code")
     fun observeAllAccounts(): Flow<List<Account>>
 
-    @Query("SELECT a.id AS id, a.type AS type, a.code AS code, a.name AS name, COALESCE(SUM(l.debit),0) AS debit, COALESCE(SUM(l.credit),0) AS credit FROM accounts a LEFT JOIN journal_lines l ON l.accountId = a.id GROUP BY a.id ORDER BY a.code")
+    @Query("SELECT a.id AS id, a.type AS type, a.code AS code, a.name AS name, COALESCE(SUM(l.debit),0) AS debit, COALESCE(SUM(l.credit),0) AS credit, a.groupName AS groupName FROM accounts a LEFT JOIN journal_lines l ON l.accountId = a.id GROUP BY a.id ORDER BY a.code")
     fun observeAccBalances(): Flow<List<AccBal>>
 
     @Query("SELECT * FROM accounts WHERE id = :id")
@@ -97,6 +98,9 @@ interface AccountDao {
     suspend fun maxCashCode(): Int?
 
     @Insert suspend fun insert(a: Account): Long
+
+    @Query("UPDATE accounts SET groupName = :g WHERE id = :id")
+    suspend fun setGroup(id: Long, g: String)
 
     @Query("SELECT a.code AS code, a.name AS name, COALESCE(SUM(l.debit),0) AS debit, COALESCE(SUM(l.credit),0) AS credit FROM accounts a LEFT JOIN journal_lines l ON l.accountId = a.id GROUP BY a.id ORDER BY a.code")
     fun observeBalances(): Flow<List<AccountBalance>>
@@ -218,7 +222,7 @@ interface CurrencyDao {
     @Update suspend fun update(c: Currency)
 }
 
-data class AccBal(val id: Long, val type: String, val code: String, val name: String, val debit: Long, val credit: Long)
+data class AccBal(val id: Long, val type: String, val code: String, val name: String, val debit: Long, val credit: Long, val groupName: String)
 
 data class StmtLine(val date: Long, val description: String, val debit: Long, val credit: Long)
 
@@ -239,6 +243,9 @@ interface ItemUnitDao {
 interface LookupDao {
     @Query("SELECT * FROM lookups WHERE kind = :kind ORDER BY name")
     fun observeKind(kind: Int): Flow<List<Lookup>>
+
+    @Query("SELECT * FROM lookups WHERE kind = :kind AND name = :name LIMIT 1")
+    suspend fun find(kind: Int, name: String): Lookup?
 
     @Insert suspend fun insert(l: Lookup): Long
     @Delete suspend fun delete(l: Lookup)
