@@ -155,14 +155,14 @@ fun BarcodeScreen(db: BosDatabase) {
                         try {
                             val labels = mutableListOf<Pair<String, String>>()
                             var skipped = 0
-                            for (it in items.filter { (counts[it.id] ?: 0) > 0 }) {
-                                var code = it.barcode
+                            for (item in items.filter { (counts[it.id] ?: 0) > 0 }) {
+                                var code = item.barcode
                                 if (code.isBlank()) {
-                                    code = it.id.toString().padStart(6, '0')
-                                    db.items().update(it.copy(barcode = code))
+                                    code = item.id.toString().padStart(6, '0')
+                                    db.items().update(item.copy(barcode = code))
                                 }
                                 if (BarcodeLabels.code128(code) == null) { skipped++; continue }
-                                repeat(counts[it.id] ?: 0) { labels.add(it.name to code) }
+                                repeat(counts[item.id] ?: 0) { labels.add(item.name to code) }
                             }
                             if (labels.isEmpty()) null to "لا توجد باركودات صالحة (Code128 يقبل الأحرف والأرقام الإنجليزية فقط)"
                             else BarcodeLabels.write(ctx, labels) to (if (skipped > 0) "تم تخطي $skipped صنف لباركوده غير صالح" else null)
