@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- ظل العملة -->
+    <path
+        android:fillColor="#40000000"
+        android:pathData="M54,58m-29,0a29,29 0 1,1 58,0a29,29 0 1,1 -58,0" />
+    <!-- العملة الذهبية -->
+    <path
+        android:fillColor="#FFC107"
+        android:pathData="M54,54m-29,0a29,29 0 1,1 58,0a29,29 0 1,1 -58,0" />
+    <path
+        android:fillColor="#FFB300"
+        android:strokeColor="#FFF3C4"
+        android:strokeWidth="2"
+        android:pathData="M54,54m-23,0a23,23 0 1,1 46,0a23,23 0 1,1 -46,0" />
+    <!-- أعمدة المحاسبة -->
+    <path
+        android:fillColor="#0B3D91"
+        android:pathData="M40,66h7v-10h-7z" />
+    <path
+        android:fillColor="#0B3D91"
+        android:pathData="M50,66h7v-17h-7z" />
+    <path
+        android:fillColor="#0B3D91"
+        android:pathData="M60,66h7v-25h-7z" />
+    <path
+        android:fillColor="#0B3D91"
+        android:pathData="M37,68.5h33v2.5h-33z" />
+</vector>

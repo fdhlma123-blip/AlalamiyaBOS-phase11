@@ -1,5 +1,19 @@
 package com.alalamiya.bos
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material3.CardDefaults
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
@@ -105,6 +119,39 @@ fun ItemDialog(db: BosDatabase, initial: Item?, onDismiss: () -> Unit, onSave: (
 }
 
 @Composable
+private fun ItemCard(i: Item, onClick: () -> Unit) {
+    val out = i.quantity <= 0
+    val low = i.minStock > 0 && i.quantity > 0 && i.quantity <= i.minStock
+    val c = if (out) Color(0xFFB3261E) else if (low) Color(0xFFEF6C00) else Color(0xFF2E7D32)
+    Card(
+        onClick = onClick, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Row(Modifier.padding(12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).clip(CircleShape).background(c.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Inventory2, null, tint = c)
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(i.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (i.unit.isNotBlank()) SoftChip(i.unit, Color(0xFF546E7A))
+                    if (i.category.isNotBlank()) SoftChip(i.category, BosBlue)
+                    if (i.salePrice > 0) SoftChip("بيع ${i.salePrice.money()}", Color(0xFF00897B))
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Column(horizontalAlignment = Alignment.End) {
+                Text(i.quantity.money(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = c)
+                Text(if (out) "نافد" else if (low) "منخفض" else "متوفر", style = MaterialTheme.typography.labelSmall, color = c)
+            }
+        }
+    }
+}
+
+@Composable
 fun ItemsScreen(db: BosDatabase) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -112,36 +159,40 @@ fun ItemsScreen(db: BosDatabase) {
     var query by remember { mutableStateOf("") }
     var creating by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Item?>(null) }
-    val shown = remember(list, query) {
+    val categories = remember(list) { list.map { it.category }.filter { it.isNotBlank() }.distinct().sorted() }
+    val pager = rememberPagerState(pageCount = { 3 + categories.size })
+    val searched = remember(list, query) {
         val q = query.trim()
         if (q.isEmpty()) list else list.filter { it.name.contains(q) || it.barcode.contains(q) || it.category.contains(q) }
     }
+    fun isOut(i: Item) = i.quantity <= 0
+    fun isLow(i: Item) = i.minStock > 0 && i.quantity > 0 && i.quantity <= i.minStock
+    fun pageItems(p: Int): List<Item> = when (p) {
+        0 -> searched
+        1 -> searched.filter { isLow(it) }
+        2 -> searched.filter { isOut(it) }
+        else -> searched.filter { it.category == categories.getOrNull(p - 3) }
+    }
+    val tabLabels = listOf("الكل (${searched.size})", "منخفضة (${searched.count { isLow(it) }})", "نافدة (${searched.count { isOut(it) }})") +
+        categories.map { c -> "$c (${searched.count { it.category == c }})" }
+    val stockValue = list.sumOf { Ledger.lineTotal(it.quantity, it.costPrice) }
 
     Scaffold(floatingActionButton = {
-        if (Session.can(Dest.ITEMS, 1)) FloatingActionButton(onClick = { creating = true }) { Icon(Icons.Filled.Add, "إضافة") }
+        if (Session.can(Dest.ITEMS, 1)) FloatingActionButton(onClick = { creating = true }, containerColor = BosBlue, contentColor = Color.White) { Icon(Icons.Filled.Add, "إضافة") }
     }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
-            OutlinedTextField(
-                query, { query = it }, label = { Text("بحث بالاسم أو الباركود") }, singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(12.dp)
+            SummaryBar(
+                "عدد الأصناف" to list.size.toString(), "تحتاج طلب" to list.count { isLow(it) || isOut(it) }.toString(),
+                "قيمة المخزون" to stockValue.money(), Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp)
             )
-            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(shown, key = { it.id }) { i ->
-                    val low = i.minStock > 0 && i.quantity <= i.minStock
-                    Card(onClick = { if (Session.can(Dest.ITEMS, 2)) editing = i }, modifier = Modifier.fillMaxWidth()) {
-                        Row(Modifier.padding(12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(i.name, style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    listOf(i.unit, if (i.salePrice > 0) "سعر البيع ${i.salePrice.money()}" else "").filter { it.isNotBlank() }.joinToString(" — "),
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                            Text(
-                                i.quantity.money(), style = MaterialTheme.typography.titleMedium,
-                                color = if (low) Color(0xFFB3261E) else Color.Unspecified
-                            )
-                        }
+            SearchField(query, { query = it }, "بحث بالاسم أو الباركود", Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+            SwipeTabs(tabLabels, pager, Modifier.weight(1f)) { p ->
+                val pageList = pageItems(p)
+                if (pageList.isEmpty()) {
+                    EmptyState(Icons.Filled.Inventory2, "لا توجد أصناف في هذا القسم")
+                } else {
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp, 8.dp, 12.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(pageList, key = { it.id }) { i -> ItemCard(i) { if (Session.can(Dest.ITEMS, 2)) editing = i } }
                     }
                 }
             }

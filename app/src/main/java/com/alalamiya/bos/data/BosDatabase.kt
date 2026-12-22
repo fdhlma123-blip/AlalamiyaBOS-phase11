@@ -15,7 +15,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ItemUnit::class, Lookup::class, Tax::class, AppSetting::class, VoucherLine::class,
         JournalParty::class, StockMove::class, StockMoveLine::class, AppUser::class, UserPriv::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class BosDatabase : RoomDatabase() {
@@ -108,6 +108,13 @@ abstract class BosDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE vouchers ADD COLUMN currency TEXT NOT NULL DEFAULT 'YER'")
+                db.execSQL("ALTER TABLE vouchers ADD COLUMN rate INTEGER NOT NULL DEFAULT 1000")
+            }
+        }
+
         private fun seed(db: SupportSQLiteDatabase) {
             db.execSQL("INSERT INTO warehouses (id, name, isDefault) VALUES (1, 'المستودع الرئيسي', 1)")
             db.execSQL("INSERT INTO currencies (code, name, rate) VALUES ('YER', 'ريال يمني', 1000)")
@@ -116,7 +123,7 @@ abstract class BosDatabase : RoomDatabase() {
         @Volatile private var inst: BosDatabase? = null
         fun get(ctx: Context): BosDatabase = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(ctx.applicationContext, BosDatabase::class.java, "bos.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) { seed(db) }
                 })

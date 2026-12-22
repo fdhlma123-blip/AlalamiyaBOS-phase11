@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -153,13 +154,52 @@ private data class AccRow(
     val party: Long?, val acc: Long?, val group: Int, val cls: String
 )
 
+private fun filterRows(all: List<AccRow>, f: Int, cls: String?, sort: Int, q: String): List<AccRow> {
+    val s = q.trim()
+    val r = all.filter { (f == 0 || it.group == f) && (cls == null || it.cls == cls) && (s.isEmpty() || it.name.contains(s)) }
+    return when (sort) {
+        1 -> r.sortedBy { it.name }
+        2 -> r.sortedByDescending { abs(it.bal) }
+        else -> r
+    }
+}
+
+@Composable
+private fun AccountRowCard(r: AccRow, canEdit: Boolean, onOpen: () -> Unit, onEdit: () -> Unit) {
+    val st = accStyle(r.group)
+    Card(
+        onClick = onOpen, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TypeAvatar(st)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(r.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SoftChip(r.sub, st.color)
+                    if (r.cls.isNotBlank()) SoftChip(r.cls, Color(0xFF546E7A))
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            BalanceView(r.bal)
+            if (canEdit) {
+                IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Filled.Category, "تصنيف الحساب", tint = Color.Gray, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun AccountsScreen(db: BosDatabase, onParty: (Long) -> Unit, onAccount: (Long) -> Unit, onAdd: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val parties by db.customers().observeAll().collectAsStateWithLifecycle(emptyList())
     val accs by db.accounts().observeAccBalances().collectAsStateWithLifecycle(emptyList())
-    var filter by remember { mutableIntStateOf(0) }
     var cls by remember { mutableStateOf<String?>(null) }   // null = كل التصنيفات، "" = بدون تصنيف
     var sort by remember { mutableIntStateOf(0) }
     var q by remember { mutableStateOf("") }
@@ -167,6 +207,7 @@ fun AccountsScreen(db: BosDatabase, onParty: (Long) -> Unit, onAccount: (Long) -
     val labels = listOf("الكل", "العملاء", "الموردون", "النقدية", "المصروفات", "الإيرادات", "أخرى")
     val sortLabels = listOf("الترتيب الافتراضي", "حسب الاسم", "الأكبر رصيدًا")
     val canEdit = Session.can(Dest.ACCOUNTS, 2)
+    val pager = rememberPagerState(pageCount = { labels.size })
 
     val all = remember(parties, accs) {
         parties.map { AccRow("p${it.id}", it.name, if (it.kind == 1) "مورد" else "عميل", it.balance, it.id, null, if (it.kind == 1) 2 else 1, it.groupName) } +
@@ -177,16 +218,9 @@ fun AccountsScreen(db: BosDatabase, onParty: (Long) -> Unit, onAccount: (Long) -
     val classes = remember(all) { all.map { it.cls }.filter { it.isNotBlank() }.distinct().sorted() }
     val hasUnclassified = remember(all) { all.any { it.cls.isBlank() } }
     LaunchedEffect(classes) { val c = cls; if (c != null && c != "" && c !in classes) cls = null }
+    val tabLabels = labels.mapIndexed { i, l -> "$l (${if (i == 0) all.size else all.count { it.group == i }})" }
 
-    val rows = remember(all, filter, cls, sort, q) {
-        val s = q.trim()
-        val f = all.filter { (filter == 0 || it.group == filter) && (cls == null || it.cls == cls) && (s.isEmpty() || it.name.contains(s)) }
-        when (sort) {
-            1 -> f.sortedBy { it.name }
-            2 -> f.sortedByDescending { abs(it.bal) }
-            else -> f
-        }
-    }
+    val rows = remember(all, pager.currentPage, cls, sort, q) { filterRows(all, pager.currentPage, cls, sort, q) }
     val debitSum = rows.filter { it.bal > 0 }.sumOf { it.bal }
     val creditSum = rows.filter { it.bal < 0 }.sumOf { -it.bal }
     val net = debitSum - creditSum
@@ -201,15 +235,6 @@ fun AccountsScreen(db: BosDatabase, onParty: (Long) -> Unit, onAccount: (Long) -
                 Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp)
             )
             SearchField(q, { q = it }, "بحث بالاسم", Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                labels.forEachIndexed { i, l ->
-                    val n = if (i == 0) all.size else all.count { it.group == i }
-                    FilterChip(selected = filter == i, onClick = { filter = i }, label = { Text("$l ($n)") })
-                }
-            }
             if (classes.isNotEmpty()) {
                 Row(
                     Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
@@ -222,41 +247,21 @@ fun AccountsScreen(db: BosDatabase, onParty: (Long) -> Unit, onAccount: (Long) -
                 }
             }
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${rows.size} حساب", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = Color.Gray)
+                Text("${rows.size} حساب  •  اسحب يمينًا أو يسارًا للتنقل بين الأنواع", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = Color.Gray)
                 TextButton(onClick = { sort = (sort + 1) % 3 }) {
                     Icon(Icons.Filled.SwapVert, null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(sortLabels[sort], style = MaterialTheme.typography.labelMedium)
                 }
             }
-            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(12.dp, 0.dp, 12.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (rows.isEmpty()) item(key = "empty") { EmptyState(Icons.Filled.Search, "لا توجد حسابات مطابقة") }
-                items(rows, key = { it.key }) { r ->
-                    val st = accStyle(r.group)
-                    Card(
-                        onClick = { if (r.party != null) onParty(r.party) else r.acc?.let(onAccount) },
-                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-                    ) {
-                        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            TypeAvatar(st)
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(r.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Spacer(Modifier.height(4.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    SoftChip(r.sub, st.color)
-                                    if (r.cls.isNotBlank()) SoftChip(r.cls, Color(0xFF546E7A))
-                                }
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            BalanceView(r.bal)
-                            if (canEdit) {
-                                IconButton(onClick = { editing = r }, modifier = Modifier.size(36.dp)) {
-                                    Icon(Icons.Filled.Category, "تصنيف الحساب", tint = Color.Gray, modifier = Modifier.size(20.dp))
-                                }
-                            }
+            SwipeTabs(tabLabels, pager, Modifier.weight(1f)) { p ->
+                val pr = remember(all, p, cls, sort, q) { filterRows(all, p, cls, sort, q) }
+                if (pr.isEmpty()) {
+                    EmptyState(Icons.Filled.Search, "لا توجد حسابات مطابقة")
+                } else {
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp, 8.dp, 12.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(pr, key = { it.key }) { r ->
+                            AccountRowCard(r, canEdit, { if (r.party != null) onParty(r.party) else r.acc?.let(onAccount) }, { editing = r })
                         }
                     }
                 }

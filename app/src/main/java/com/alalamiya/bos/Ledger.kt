@@ -112,15 +112,21 @@ class Ledger(private val db: BosDatabase) {
     // ───────────── سند قبض/صرف متعدد القيود ─────────────
 
     /** receipt: يدخل المبلغ إلى الصندوق ويُقيَّد دائنًا على كل سطر. payment: العكس. */
-    suspend fun postVoucherMulti(receipt: Boolean, fundCode: String, date: Long, remarks: String, lines: List<VLineIn>): Long {
-        require(lines.isNotEmpty()) { "أضف سطرًا واحدًا على الأقل" }
+    suspend fun postVoucherMulti(
+        receipt: Boolean, fundCode: String, date: Long, remarks: String, inLines: List<VLineIn>,
+        currency: String = "YER", rate: Long = 1000L
+    ): Long {
+        require(inLines.isNotEmpty()) { "أضف سطرًا واحدًا على الأقل" }
+        require(rate > 0) { "سعر الصرف غير صالح" }
+        // المبالغ تُدخل بعملة السند وتُحفظ كلها بالعملة الأساسية
+        val lines = if (rate == 1000L) inLines else inLines.map { it.copy(amount = convert(it.amount, rate)) }
         require(lines.all { it.amount > 0 && (it.partyId != null) != (it.accountId != null) }) { "سطر سند غير صالح" }
         return db.withTransaction {
             checkOpen(date)
             val total = lines.sumOf { it.amount }
             val title = if (receipt) "سند قبض" else "سند صرف"
             val vid = db.vouchers().insert(
-                Voucher(type = if (receipt) "receipt" else "payment", customerId = null, amount = total, date = date, note = remarks, fundCode = fundCode)
+                Voucher(type = if (receipt) "receipt" else "payment", customerId = null, amount = total, date = date, note = remarks, fundCode = fundCode, currency = currency, rate = rate)
             )
             val eid = db.journal().insertEntry(
                 JournalEntry(date = date, description = "$title #$vid" + if (remarks.isNotBlank()) " — $remarks" else "", refType = "voucher", refId = vid)

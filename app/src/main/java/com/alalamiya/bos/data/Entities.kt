@@ -108,7 +108,9 @@ data class Voucher(
     val amount: Long,
     val date: Long = System.currentTimeMillis(),
     val note: String = "",
-    @ColumnInfo(defaultValue = "'1100'") val fundCode: String = "1100"
+    @ColumnInfo(defaultValue = "'1100'") val fundCode: String = "1100",
+    @ColumnInfo(defaultValue = "'YER'") val currency: String = "YER",
+    @ColumnInfo(defaultValue = "1000") val rate: Long = 1000
 )
 
 @Entity(tableName = "operation_log", indices = [Index("ts")])

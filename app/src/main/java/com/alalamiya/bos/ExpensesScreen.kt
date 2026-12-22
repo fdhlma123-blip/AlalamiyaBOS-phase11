@@ -1,5 +1,9 @@
 package com.alalamiya.bos
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.filled.Payments
 import android.widget.Toast
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -60,23 +64,38 @@ fun ExpensesScreen(db: BosDatabase) {
     var show by remember { mutableStateOf(false) }
     var del by remember { mutableStateOf<ExpenseRow?>(null) }
 
+    var q by remember { mutableStateOf("") }
+    val shown = remember(list, q) { val t = q.trim(); if (t.isEmpty()) list else list.filter { it.description.contains(t) } }
+    val total = shown.sumOf { it.amount }
+
     Scaffold(floatingActionButton = {
-        if (Session.can(Dest.EXPENSES, 1)) FloatingActionButton(onClick = { show = true }) { Icon(Icons.Filled.Add, "مصروف جديد") }
+        if (Session.can(Dest.EXPENSES, 1)) FloatingActionButton(onClick = { show = true }, containerColor = BosBlue, contentColor = Color.White) { Icon(Icons.Filled.Add, "مصروف جديد") }
     }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
-            Text("إجمالي المصروفات المعروضة: ${list.sumOf { it.amount }.money()}", modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            if (list.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("لا توجد مصروفات مسجلة") }
+            SummaryBar(
+                "عدد المصروفات" to shown.size.toString(), "الإجمالي" to total.money(),
+                "الأعلى" to (shown.maxOfOrNull { it.amount } ?: 0L).money(), Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp)
+            )
+            SearchField(q, { q = it }, "بحث في المصروفات", Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+            if (shown.isEmpty()) {
+                EmptyState(Icons.Filled.Payments, "لا توجد مصروفات مسجلة")
             } else {
                 LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(12.dp, 0.dp, 12.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(list, key = { it.id }) { e ->
-                        Card(onClick = { if (Session.can(Dest.EXPENSES, 3)) del = e }, modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                            Row(Modifier.padding(12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    items(shown, key = { it.id }) { e ->
+                        val st = accStyle(4)
+                        Card(
+                            onClick = { if (Session.can(Dest.EXPENSES, 3)) del = e }, modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = Color.White),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                        ) {
+                            Row(Modifier.padding(12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                TypeAvatar(st)
+                                Spacer(Modifier.width(10.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text(e.description.removePrefix("مصروف: "), style = MaterialTheme.typography.titleSmall)
+                                    Text(e.description.removePrefix("مصروف: "), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2)
                                     Text(fmt.format(Date(e.date)), style = MaterialTheme.typography.bodySmall, color = Color.Gray)
                                 }
-                                Text(e.amount.money(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(e.amount.money(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = st.color)
                             }
                         }
                     }
