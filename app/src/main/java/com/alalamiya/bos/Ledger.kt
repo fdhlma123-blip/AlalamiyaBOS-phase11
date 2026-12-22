@@ -16,6 +16,7 @@ import com.alalamiya.bos.data.StockMove
 import com.alalamiya.bos.data.StockMoveLine
 import com.alalamiya.bos.data.Voucher
 import com.alalamiya.bos.data.VoucherLine
+import com.alalamiya.bos.ui.money
 import java.math.BigInteger
 import kotlin.math.abs
 
@@ -95,6 +96,9 @@ class Ledger(private val db: BosDatabase) {
         db.stock().upsert(ItemStock(itemId, wid, (row?.quantity ?: 0L) + delta))
         db.items().update(item.copy(quantity = item.quantity + delta, costPrice = newCost ?: item.costPrice))
     }
+
+    /** السماح بالبيع والصرف بمخزون غير كافٍ (الإعدادات ← خيارات عامة). الافتراضي: ممنوع. */
+    private suspend fun allowNegative(): Boolean = db.settings().get("allow_negative_stock") == "1"
 
     suspend fun setting(key: String): String? = db.settings().get(key)
     suspend fun putSetting(key: String, value: String) = db.settings().put(AppSetting(key, value))
@@ -223,7 +227,7 @@ class Ledger(private val db: BosDatabase) {
     suspend fun deleteManualEntry(entryId: Long) {
         db.withTransaction {
             val e = db.journal().entryById(entryId) ?: error("القيد غير موجود")
-            require(e.refType == "journal" || e.refType == "opening") { "لا يمكن حذف هذا النوع من القيود من هنا" }
+            require(e.refType == "journal" || e.refType == "opening" || e.refType == "expense") { "لا يمكن حذف هذا النوع من القيود من هنا" }
             checkOpen(e.date)
             val now = System.currentTimeMillis()
             for (jp in db.journalParty().forEntry(entryId)) db.customers().findById(jp.partyId)?.let { applyParty(it, -jp.delta, now, false) }
@@ -266,6 +270,14 @@ class Ledger(private val db: BosDatabase) {
             checkOpen(date)
             if (replaceId != 0L) deleteInvoice(replaceId)
             val party = partyId?.let { db.customers().findById(it) ?: error("الطرف غير موجود") }
+            // منع البيع أو مرتجع الشراء بكمية أكبر من المتوفر في المستودع (يُحسب بعد عكس الفاتورة القديمة عند التعديل)
+            if ((type == "sale" || type == "purchase_return") && !allowNegative()) {
+                val need = baseLines.groupBy { it.itemId }.mapValues { (_, ls) -> ls.sumOf { baseQty(it.quantity, it.factor) } }
+                for ((itemId, q) in need) {
+                    val have = db.stock().get(itemId, warehouseId)?.quantity ?: 0L
+                    if (have < q) error("الكمية غير كافية للصنف «${db.items().findById(itemId)?.name ?: ""}» (المتوفر ${have.money()}، المطلوب ${q.money()})")
+                }
+            }
             val invId = db.invoices().insert(
                 Invoice(
                     id = replaceId, type = type, customerId = partyId, date = date, total = net, paid = paidBase, note = note,
@@ -467,7 +479,13 @@ class Ledger(private val db: BosDatabase) {
                         changeStock(l.itemId, toWid ?: wid, l.quantity)
                     }
                     "receipt" -> { changeStock(l.itemId, wid, l.quantity, if (l.cost > 0) l.cost else null); inValue += value }
-                    "issue" -> { changeStock(l.itemId, wid, -l.quantity); outValue += value }
+                    "issue" -> {
+                        if (!allowNegative()) {
+                            val available = db.stock().get(l.itemId, wid)?.quantity ?: 0L
+                            if (available < l.quantity) error("الكمية غير كافية في المستودع للصنف «${item.name}»")
+                        }
+                        changeStock(l.itemId, wid, -l.quantity); outValue += value
+                    }
                     else -> {
                         changeStock(l.itemId, wid, l.quantity)
                         if (l.quantity > 0) inValue += value else outValue += value

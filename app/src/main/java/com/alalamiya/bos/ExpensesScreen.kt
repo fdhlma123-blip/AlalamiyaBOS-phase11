@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.alalamiya.bos.data.ExpenseRow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.alalamiya.bos.data.BosDatabase
 import com.alalamiya.bos.ui.money
@@ -57,9 +58,10 @@ fun ExpensesScreen(db: BosDatabase) {
     val cats by db.accounts().observeExpenseCategories().collectAsStateWithLifecycle(emptyList())
     val fmt = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US) }
     var show by remember { mutableStateOf(false) }
+    var del by remember { mutableStateOf<ExpenseRow?>(null) }
 
     Scaffold(floatingActionButton = {
-        FloatingActionButton(onClick = { show = true }) { Icon(Icons.Filled.Add, "مصروف جديد") }
+        if (Session.can(Dest.EXPENSES, 1)) FloatingActionButton(onClick = { show = true }) { Icon(Icons.Filled.Add, "مصروف جديد") }
     }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             Text("إجمالي المصروفات المعروضة: ${list.sumOf { it.amount }.money()}", modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
@@ -68,7 +70,7 @@ fun ExpensesScreen(db: BosDatabase) {
             } else {
                 LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(12.dp, 0.dp, 12.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(list, key = { it.id }) { e ->
-                        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                        Card(onClick = { if (Session.can(Dest.EXPENSES, 3)) del = e }, modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                             Row(Modifier.padding(12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(e.description.removePrefix("مصروف: "), style = MaterialTheme.typography.titleSmall)
@@ -116,6 +118,28 @@ fun ExpensesScreen(db: BosDatabase) {
                 }) { Text("حفظ") }
             },
             dismissButton = { TextButton(onClick = { show = false }) { Text("إلغاء") } }
+        )
+    }
+
+    del?.let { e ->
+        AlertDialog(
+            onDismissRequest = { del = null },
+            title = { Text("حذف المصروف") },
+            text = { Text("سيُحذف «${e.description.removePrefix("مصروف: ")}» بمبلغ ${e.amount.money()} ويُعكس قيده من الصندوق.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { Ledger(db).deleteManualEntry(e.id) }
+                            Toast.makeText(ctx, "تم حذف المصروف", Toast.LENGTH_SHORT).show()
+                        } catch (x: Exception) {
+                            Toast.makeText(ctx, x.message ?: "تعذّر الحذف", Toast.LENGTH_SHORT).show()
+                        }
+                        del = null
+                    }
+                }) { Text("حذف", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { del = null }) { Text("إلغاء") } }
         )
     }
 }

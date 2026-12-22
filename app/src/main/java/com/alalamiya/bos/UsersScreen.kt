@@ -197,7 +197,9 @@ fun UsersScreen(db: BosDatabase, onSessionChanged: () -> Unit) {
             text = { Text("سيُحذف المستخدم وصلاحياته.") },
             confirmButton = {
                 TextButton(onClick = {
-                    if (u.isAdmin && users.count { it.isAdmin } <= 1) {
+                    if (Session.user?.id == u.id) {
+                        Toast.makeText(ctx, "لا يمكنك حذف المستخدم الذي سجّلت به الدخول", Toast.LENGTH_SHORT).show()
+                    } else if (u.isAdmin && users.count { it.isAdmin } <= 1) {
                         Toast.makeText(ctx, "لا يمكن حذف المدير الوحيد", Toast.LENGTH_SHORT).show()
                     } else scope.launch(Dispatchers.IO) { db.users().deletePrivs(u.id); db.users().delete(u.id) }
                     delUser = null

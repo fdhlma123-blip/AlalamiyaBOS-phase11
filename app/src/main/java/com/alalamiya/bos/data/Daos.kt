@@ -281,7 +281,12 @@ interface JournalPartyDao {
     @Query("SELECT * FROM journal_party WHERE entryId = :eid") suspend fun forEntry(eid: Long): List<JournalParty>
     @Query("DELETE FROM journal_party WHERE entryId = :eid") suspend fun deleteForEntry(eid: Long)
     @Query("DELETE FROM journal_party WHERE entryId NOT IN (SELECT id FROM journal_entries)") suspend fun deleteOrphans()
+
+    @Query("SELECT e.date AS date, e.description AS description, p.delta AS delta, e.refType AS refType FROM journal_party p JOIN journal_entries e ON e.id = p.entryId WHERE p.partyId = :pid ORDER BY e.date, e.id")
+    suspend fun movesFor(pid: Long): List<PartyMoveRow>
 }
+
+data class PartyMoveRow(val date: Long, val description: String, val delta: Long, val refType: String)
 
 data class ItemMoveRow(val date: Long, val type: String, val warehouseId: Long, val toWarehouseId: Long?, val quantity: Long)
 

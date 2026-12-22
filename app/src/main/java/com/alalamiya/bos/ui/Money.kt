@@ -19,7 +19,10 @@ fun Long.money(): String {
 
 /** يحوّل نصًا مُدخلًا إلى القيمة المخزنة، أو null إذا كان غير صالح. */
 fun String.toMilli(): Long? {
-    val t = trim().replace(",", "").replace("٫", ".")
+    val t = trim().replace(",", "").replace("٬", "").replace("٫", ".")
     if (t.isEmpty()) return 0
-    return t.toBigDecimalOrNull()?.movePointRight(3)?.toLong()
+    // تقريب إلى أقرب جزء من ألف، ورفض الأرقام الأكبر من الحد الممكن بدل التفاف القيمة بصمت
+    return try {
+        t.toBigDecimalOrNull()?.movePointRight(3)?.setScale(0, RoundingMode.HALF_UP)?.longValueExact()
+    } catch (e: ArithmeticException) { null }
 }

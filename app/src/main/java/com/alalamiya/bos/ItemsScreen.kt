@@ -64,7 +64,7 @@ fun ItemDialog(db: BosDatabase, initial: Item?, onDismiss: () -> Unit, onSave: (
     val s = sale.toMilli()
     val m = min.toMilli()
     val q = qty.toMilli()
-    val valid = name.isNotBlank() && c != null && s != null && m != null && (initial != null || q != null)
+    val valid = name.isNotBlank() && c != null && c >= 0 && s != null && s >= 0 && m != null && m >= 0 && (initial != null || (q != null && q >= 0))
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) "صنف جديد" else "تعديل الصنف") },
@@ -155,12 +155,22 @@ fun ItemsScreen(db: BosDatabase) {
                 if (dup) {
                     Toast.makeText(ctx, "يوجد صنف بنفس الاسم", Toast.LENGTH_SHORT).show()
                 } else {
-                    withContext(Dispatchers.IO) {
-                        val newId = db.items().insert(item)
-                        if (item.quantity != 0L) db.stock().upsert(ItemStock(newId, db.warehouses().defaultId() ?: 1L, item.quantity))
-                        db.log().insert(OperationLog(action = "add_item", details = item.name))
+                    try {
+                        withContext(Dispatchers.IO) {
+                            // الكمية الافتتاحية تُسجَّل بتوريد مخزني بقيده (من المخزون إلى مقابل التوريد) ليتطابق المخزون مع الدفاتر
+                            val newId = db.items().insert(item.copy(quantity = 0))
+                            if (item.quantity > 0L) {
+                                Ledger(db).postStockMove(
+                                    "receipt", db.warehouses().defaultId() ?: 1L, null,
+                                    listOf(MoveLineIn(newId, item.quantity, item.costPrice)), "رصيد افتتاحي للصنف «${item.name}»"
+                                )
+                            }
+                            db.log().insert(OperationLog(action = "add_item", details = item.name))
+                        }
+                        creating = false
+                    } catch (e: Exception) {
+                        Toast.makeText(ctx, e.message ?: "تعذّر حفظ الصنف", Toast.LENGTH_LONG).show()
                     }
-                    creating = false
                 }
             }
         }

@@ -71,15 +71,22 @@ fun StatementScreen(db: BosDatabase, customerId: Long) {
     LaunchedEffect(customerId, bal) {
         if (bal != null) {
             val data = withContext(Dispatchers.IO) {
-                val inv = db.invoices().forCustomer(customerId).filter { !it.cancelled }.map { i ->
+                // الفواتير الفعلية فقط (بدون عروض الأسعار وطلبات الشراء ولا الملغاة)
+                val inv = db.invoices().forCustomer(customerId).filter { !it.cancelled && it.type in Ledger.INVOICE_TYPES }.map { i ->
                     val rest = i.total - i.paid
                     val d = if (i.type == "sale" || i.type == "purchase_return") rest else -rest
                     Triple(i.date, "${typeLabel(i.type)} #${i.id}", d)
                 }
-                val vs = db.vouchers().forCustomer(customerId).map { v ->
+                // السندات والقيود اليومية والافتتاحية: تُقرأ من حركات الأطراف (تشمل السندات متعددة الأسطر)
+                val moves = db.journalParty().movesFor(customerId).filter { it.refType != "invoice" }.map { Triple(it.date, it.description, it.delta) }
+                // سندات قديمة لطرف واحد لا تملك حركة طرف
+                val legacy = db.vouchers().forCustomer(customerId).filter { v ->
+                    val e = db.journal().entryFor("voucher", v.id)
+                    e == null || db.journalParty().forEntry(e.id).isEmpty()
+                }.map { v ->
                     Triple(v.date, if (v.type == "receipt") "سند قبض" else "سند صرف", if (v.type == "receipt") -v.amount else v.amount)
                 }
-                (inv + vs).filter { it.third != 0L }.sortedBy { it.first }
+                (inv + moves + legacy).filter { it.third != 0L }.sortedBy { it.first }
             }
             val open = bal - data.sumOf { it.third }
             var run = open
