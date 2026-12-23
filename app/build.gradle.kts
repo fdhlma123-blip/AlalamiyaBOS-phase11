@@ -12,12 +12,32 @@ android {
         applicationId = "com.alalamiya.bos"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
+    }
+    // توقيع ثابت اختياري: إن وُجد مفتاح في متغيرات البيئة (KEYSTORE_PATH ...) استُخدم للنسختين،
+    // فتُثبَّت النسخ الجديدة فوق القديمة دون حذف البيانات. وإلا يُستخدم مفتاح التطوير التلقائي.
+    val stableKeystore = System.getenv("KEYSTORE_PATH")?.takeIf { it.isNotBlank() && File(it).exists() }
+    if (stableKeystore != null) {
+        signingConfigs {
+            create("stable") {
+                storeFile = File(stableKeystore)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
     }
     buildTypes {
+        debug {
+            if (stableKeystore != null) signingConfig = signingConfigs.getByName("stable")
+        }
         release {
-            isMinifyEnabled = false
+            // نسخة الإصدار أسرع بوضوح: تقليص الشيفرة والموارد وتحسينها (R8)
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = if (stableKeystore != null) signingConfigs.getByName("stable") else signingConfigs.getByName("debug")
         }
     }
     compileOptions {

@@ -53,7 +53,7 @@ data class Account(
     @ColumnInfo(defaultValue = "''") val groupName: String = ""   // التصنيف (من قائمة التصنيفات)
 )
 
-@Entity(tableName = "journal_entries", indices = [Index("date")])
+@Entity(tableName = "journal_entries", indices = [Index("date"), Index("refType", "refId")])
 data class JournalEntry(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val date: Long,
@@ -185,7 +185,7 @@ data class VoucherLine(
 )
 
 /** أثر قيد أو سند على رصيد طرف (عميل/مورد)، لعكسه عند الحذف. */
-@Entity(tableName = "journal_party", indices = [Index("entryId")])
+@Entity(tableName = "journal_party", indices = [Index("entryId"), Index("partyId")])
 data class JournalParty(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val entryId: Long,

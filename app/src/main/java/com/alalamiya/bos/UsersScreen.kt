@@ -1,5 +1,7 @@
 package com.alalamiya.bos
 
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -66,17 +68,21 @@ fun LoginScreen(db: BosDatabase, onLogin: () -> Unit) {
             Text("المحاسب الذهبي", color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             Text("تسجيل الدخول", color = Color.White)
             OutlinedTextField(u, { u = it }, label = { Text("اسم المستخدم") }, singleLine = true, colors = colors)
-            OutlinedTextField(p, { p = it }, label = { Text("كلمة المرور") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), colors = colors)
+            OutlinedTextField(p, { p = it }, label = { Text("كلمة المرور") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), colors = colors)
             err?.let { Text(it, color = BosGold) }
             Button(colors = ButtonDefaults.buttonColors(containerColor = BosGold, contentColor = Color.Black), onClick = {
                 scope.launch {
-                    val user = withContext(Dispatchers.IO) { db.users().findByUserName(u.trim()) }
-                    if (user != null && Auth.hash(user.salt, p) == user.pwdHash) {
-                        val privs = withContext(Dispatchers.IO) { db.users().privsFor(user.id) }
-                        Session.user = user
-                        Session.privs = privs.associateBy { it.screen }
-                        onLogin()
-                    } else err = "اسم المستخدم أو كلمة المرور غير صحيحة"
+                    try {
+                        val user = withContext(Dispatchers.IO) { db.users().findByUserName(u.trim()) }
+                        if (user != null && p.isNotEmpty() && Auth.hash(user.salt, p) == user.pwdHash) {
+                            val privs = withContext(Dispatchers.IO) { db.users().privsFor(user.id) }
+                            Session.user = user
+                            Session.privs = privs.associateBy { it.screen }
+                            onLogin()
+                        } else err = "اسم المستخدم أو كلمة المرور غير صحيحة"
+                    } catch (e: Exception) {
+                        err = "تعذّر تسجيل الدخول: " + (e.message ?: "")
+                    }
                 }
             }) { Text("دخول") }
         }
@@ -100,10 +106,10 @@ fun UsersScreen(db: BosDatabase, onSessionChanged: () -> Unit) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("تسجيل الدخول غير مفعّل حاليًا", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
             Text("أنشئ حساب المدير لتفعيل تسجيل الدخول. بعدها لن يُفتح التطبيق إلا بمستخدم وكلمة مرور، ويمكنك إضافة مستخدمين وتحديد صلاحيات كل منهم لكل شاشة (عرض، إضافة، تعديل، حذف).", style = MaterialTheme.typography.bodySmall)
-            UnderlineField(un, { un = it }, "اسم المستخدم (إنجليزي)")
+            UnderlineField(un, { un = it }, "اسم المستخدم (حرف أو رقم فأكثر)")
             UnderlineField(nm, { nm = it }, "الاسم الظاهر")
-            OutlinedTextField(pw, { pw = it }, label = { Text("كلمة المرور (4 أحرف على الأقل)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-            Button(enabled = un.isNotBlank() && pw.length >= 4, onClick = {
+            OutlinedTextField(pw, { pw = it }, label = { Text("كلمة المرور (حرف أو رقم فأكثر)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+            Button(enabled = un.isNotBlank() && pw.isNotEmpty(), onClick = {
                 scope.launch {
                     val created = withContext(Dispatchers.IO) {
                         val salt = Auth.newSalt()
@@ -150,7 +156,7 @@ fun UsersScreen(db: BosDatabase, onSessionChanged: () -> Unit) {
             onDismissRequest = { showAdd = false }, title = { Text("مستخدم جديد") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    UnderlineField(un, { un = it }, "اسم المستخدم (إنجليزي)")
+                    UnderlineField(un, { un = it }, "اسم المستخدم (حرف أو رقم فأكثر)")
                     UnderlineField(nm, { nm = it }, "الاسم الظاهر")
                     OutlinedTextField(pw, { pw = it }, label = { Text("كلمة المرور") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -159,7 +165,7 @@ fun UsersScreen(db: BosDatabase, onSessionChanged: () -> Unit) {
                 }
             },
             confirmButton = {
-                TextButton(enabled = un.isNotBlank() && pw.length >= 4, onClick = {
+                TextButton(enabled = un.isNotBlank() && pw.isNotEmpty(), onClick = {
                     scope.launch {
                         val ok = withContext(Dispatchers.IO) {
                             if (db.users().findByUserName(un.trim()) != null) false else {
@@ -182,8 +188,8 @@ fun UsersScreen(db: BosDatabase, onSessionChanged: () -> Unit) {
             onDismissRequest = { pwUser = null }, title = { Text("كلمة مرور ${u.name}") },
             text = { OutlinedTextField(pw, { pw = it }, label = { Text("كلمة المرور الجديدة") }, singleLine = true, visualTransformation = PasswordVisualTransformation()) },
             confirmButton = {
-                TextButton(enabled = pw.length >= 4, onClick = {
-                    scope.launch(Dispatchers.IO) { val salt = Auth.newSalt(); db.users().update(u.copy(salt = salt, pwdHash = Auth.hash(salt, pw))) }
+                TextButton(enabled = pw.isNotEmpty(), onClick = {
+                    scope.launch(Dispatchers.IO) { try { val salt = Auth.newSalt(); db.users().update(u.copy(salt = salt, pwdHash = Auth.hash(salt, pw))) } catch (_: Exception) {} }
                     pwUser = null
                 }) { Text("حفظ") }
             },

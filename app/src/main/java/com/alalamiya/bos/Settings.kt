@@ -1,5 +1,10 @@
 package com.alalamiya.bos
 
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.filled.BugReport
+import android.content.Context
+import android.content.ClipboardManager
+import android.content.ClipData
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -93,6 +98,8 @@ fun SettingsScreen(go: (Dest) -> Unit = {}, onLogout: () -> Unit = {}) {
     var open by remember { mutableIntStateOf(0) }
     val db = remember { BosDatabase.get(ctx) }
     var allowNeg by remember { mutableStateOf(false) }
+    var crashText by remember { mutableStateOf(Crash.last(ctx)) }
+    var showCrash by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { allowNeg = withContext(Dispatchers.IO) { db.settings().get("allow_negative_stock") == "1" } }
     val scope = rememberCoroutineScope()
     val askBt = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) showPrinters = true }
@@ -217,6 +224,9 @@ fun SettingsScreen(go: (Dest) -> Unit = {}, onLogout: () -> Unit = {}) {
                     allowNeg = it
                     scope.launch(Dispatchers.IO) { db.settings().put(AppSetting("allow_negative_stock", if (it) "1" else "0")) }
                 }
+                if (crashText != null) {
+                    SettingsNavRow(Icons.Filled.BugReport, "آخر خطأ في التطبيق", "اضغط للعرض والنسخ وإرساله للمطوّر") { showCrash = true }
+                }
                 SettingsLabel("عدد الخانات العشرية في عرض المبالغ")
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     (0..3).forEach { d -> FilterChip(selected = dec == d, onClick = { dec = d; Prefs.setDecimals(ctx, d); Fmt.decimals = d }, label = { Text(d.toString()) }) }
@@ -224,6 +234,25 @@ fun SettingsScreen(go: (Dest) -> Unit = {}, onLogout: () -> Unit = {}) {
                 SettingsNote("يؤثر على العرض والتقارير؛ القيم المخزنة تبقى بدقتها الكاملة، لكن تعديل مبلغ معروض بخانات أقل يحفظه كما ظهر.")
             }
 
+            if (showCrash) {
+                AlertDialog(
+                    onDismissRequest = { showCrash = false }, title = { Text("آخر خطأ في التطبيق") },
+                    text = { Text(crashText ?: "", style = MaterialTheme.typography.bodySmall, modifier = Modifier.verticalScroll(rememberScrollState())) },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("crash", crashText ?: ""))
+                            Toast.makeText(ctx, "تم النسخ", Toast.LENGTH_SHORT).show()
+                        }) { Text("نسخ") }
+                    },
+                    dismissButton = {
+                        Row {
+                            TextButton(onClick = { Crash.clear(ctx); crashText = null; showCrash = false }) { Text("مسح") }
+                            TextButton(onClick = { showCrash = false }) { Text("إغلاق") }
+                        }
+                    }
+                )
+            }
             if (Session.user != null) {
                 Button(
                     onClick = onLogout,

@@ -9,8 +9,10 @@ class BosApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        Crash.install(this)
         applyPendingRestore()
         com.alalamiya.bos.ui.Fmt.decimals = Prefs.decimals(this)
+        Thread { try { kotlinx.coroutines.runBlocking { db.log().prune() } } catch (_: Exception) {} }.start()
         Background.createChannel(this)
         Background.scheduleAll(this)
     }

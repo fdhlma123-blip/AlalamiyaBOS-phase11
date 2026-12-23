@@ -60,6 +60,10 @@ interface LogDao {
 
     @Query("SELECT * FROM operation_log ORDER BY ts DESC LIMIT 200")
     fun observeRecent(): Flow<List<OperationLog>>
+
+    /** يُبقي آخر 5000 عملية فقط حتى لا يكبر السجل ويبطئ التطبيق. */
+    @Query("DELETE FROM operation_log WHERE id NOT IN (SELECT id FROM operation_log ORDER BY ts DESC LIMIT 5000)")
+    suspend fun prune()
 }
 
 @Dao
