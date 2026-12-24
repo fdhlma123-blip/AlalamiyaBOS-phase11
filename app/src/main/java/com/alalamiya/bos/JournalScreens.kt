@@ -1,5 +1,9 @@
 package com.alalamiya.bos
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.filled.Folder
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,19 +69,35 @@ fun EntryListScreen(db: BosDatabase, opening: Boolean) {
     var selected by remember { mutableStateOf<ExpenseRow?>(null) }
 
     val gd = if (opening) Dest.OPENING else Dest.JOURNAL
-    Scaffold(floatingActionButton = { if (Session.can(gd, 1)) FloatingActionButton(onClick = { adding = true }) { Icon(Icons.Filled.Add, "قيد جديد") } }) { pad ->
-        if (list.isEmpty()) {
-            Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) { Text("لا توجد قيود") }
-        } else {
-            LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(list, key = { it.id }) { e ->
-                    Card(onClick = { selected = e }, modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                        Row(Modifier.padding(12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(e.description, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                                Text(fmt.format(Date(e.date)), style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+    var q by remember { mutableStateOf("") }
+    val shown = remember(list, q) { val t = q.trim(); if (t.isEmpty()) list else list.filter { it.description.contains(t) } }
+    Scaffold(floatingActionButton = {
+        if (Session.can(gd, 1)) FloatingActionButton(onClick = { adding = true }, containerColor = BosBlue, contentColor = Color.White) { Icon(Icons.Filled.Add, "قيد جديد") }
+    }) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize()) {
+            SummaryBar(
+                "عدد القيود" to shown.size.toString(), "إجمالي المبالغ" to shown.sumOf { it.amount }.money(),
+                "الأكبر" to (shown.maxOfOrNull { it.amount } ?: 0L).money(), Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp)
+            )
+            SearchField(q, { q = it }, "بحث في البيان", Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+            if (shown.isEmpty()) {
+                EmptyState(Icons.Filled.Folder, "لا توجد قيود")
+            } else {
+                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(12.dp, 0.dp, 12.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(shown, key = { it.id }) { e ->
+                        Card(
+                            onClick = { selected = e }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White), elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                        ) {
+                            Row(Modifier.padding(12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                TypeAvatar(accStyle(6))
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(e.description, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2)
+                                    Text("#${e.id}  •  " + fmt.format(Date(e.date)), style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                                }
+                                Text(e.amount.money(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = BosBlue)
                             }
-                            Text(e.amount.money(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         }
                     }
                 }

@@ -1,5 +1,16 @@
 package com.alalamiya.bos
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.sp
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -51,7 +62,7 @@ fun CurrenciesScreen(db: BosDatabase) {
     var editing by remember { mutableStateOf<Currency?>(null) }
 
     Scaffold(floatingActionButton = {
-        FloatingActionButton(onClick = { adding = true }) { Icon(Icons.Filled.Add, "عملة جديدة") }
+        if (Session.can(Dest.CURRENCIES, 1)) FloatingActionButton(onClick = { adding = true }, containerColor = BosBlue, contentColor = Color.White) { Icon(Icons.Filled.Add, "عملة جديدة") }
     }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             Text(
@@ -61,13 +72,28 @@ fun CurrenciesScreen(db: BosDatabase) {
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(list, key = { it.id }) { c ->
                     val base = c.code == "YER"
+                    val baseName = list.firstOrNull { it.code == "YER" }?.name ?: "ريال"
                     Card(
-                        onClick = { if (!base) editing = c }, modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = Color.White)
+                        onClick = { if (!base && Session.can(Dest.CURRENCIES, 2)) editing = c }, modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = Color.White),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                     ) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("${c.name} (${c.code})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text(if (base) "العملة الأساسية" else "1 ${c.code} = ${c.rate.money()} ${list.firstOrNull { it.code == "YER" }?.name ?: "ريال"}", style = MaterialTheme.typography.bodySmall)
+                        Row(Modifier.padding(12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier.size(46.dp).clip(CircleShape).background((if (base) Color(0xFF2E7D32) else BosBlue).copy(alpha = 0.12f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(c.code, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = if (base) Color(0xFF2E7D32) else BosBlue, maxLines = 1)
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(c.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Text(
+                                    if (base) "العملة الأساسية: تُحفظ بها كل الحسابات" else "1 ${c.code} = ${c.rate.money()} $baseName",
+                                    style = MaterialTheme.typography.bodySmall, color = Color.Gray
+                                )
+                            }
+                            if (base) SoftChip("أساسية", Color(0xFF2E7D32))
                         }
                     }
                 }
