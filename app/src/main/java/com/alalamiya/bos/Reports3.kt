@@ -1,5 +1,12 @@
 package com.alalamiya.bos
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -96,9 +103,17 @@ fun BalanceSheetScreen(db: BosDatabase) {
 fun BalancesScreen(db: BosDatabase, kind: Int, onParty: (Long) -> Unit) {
     val ctx = LocalContext.current
     val parties by db.customers().observeKind(kind).collectAsStateWithLifecycle(emptyList())
-    val rows = parties.filter { it.balance != 0L }
-    val debit = rows.filter { it.balance > 0 }.sumOf { it.balance }
-    val credit = rows.filter { it.balance < 0 }.sumOf { -it.balance }
+    var q by remember { mutableStateOf("") }
+    val pager = rememberPagerState(pageCount = { 3 })
+    val rows = remember(parties, q) {
+        val t = q.trim()
+        parties.filter { it.balance != 0L && (t.isEmpty() || it.name.contains(t)) }
+    }
+    val debitRows = rows.filter { it.balance > 0 }
+    val creditRows = rows.filter { it.balance < 0 }
+    val debit = debitRows.sumOf { it.balance }
+    val credit = creditRows.sumOf { -it.balance }
+    val net = debit - credit
     val title = if (kind == 0) "أرصدة العملاء" else "أرصدة الموردين"
     val spec = PdfSpec(
         fileName = "balances-$kind.pdf", title = title, subtitle = Prefs.header(ctx),
@@ -106,74 +121,100 @@ fun BalancesScreen(db: BosDatabase, kind: Int, onParty: (Long) -> Unit) {
         footer = listOf("إجمالي عليهم: ${debit.money()}", "إجمالي لهم: ${credit.money()}"), weights = listOf(2.5f, 2f)
     )
     Column(Modifier.fillMaxSize()) {
-        if (rows.isEmpty()) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("لا توجد أرصدة") }
-        } else {
-            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                items(rows, key = { it.id }) { p ->
-                    Card(onClick = { onParty(p.id) }, modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                        Row(Modifier.padding(12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(p.name, Modifier.weight(1f), maxLines = 1)
-                            Text(balText(p.balance), color = if (p.balance > 0) Color(0xFFB3261E) else Color(0xFF2E7D32), fontWeight = FontWeight.Medium)
+        SummaryBar(
+            "إجمالي عليهم" to debit.money(), "إجمالي لهم" to credit.money(), "الصافي" to (if (net == 0L) "0" else balText(net)),
+            Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp)
+        )
+        SearchField(q, { q = it }, "بحث بالاسم", Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+        SwipeTabs(listOf("الكل (${rows.size})", "عليهم (${debitRows.size})", "لهم (${creditRows.size})"), pager, Modifier.weight(1f)) { page ->
+            val pageRows = when (page) { 1 -> debitRows; 2 -> creditRows; else -> rows }
+            if (pageRows.isEmpty()) {
+                EmptyState(Icons.Filled.Folder, "لا توجد أرصدة")
+            } else {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(pageRows, key = { it.id }) { party ->
+                        Card(
+                            onClick = { onParty(party.id) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White), elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                        ) {
+                            Row(Modifier.padding(12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                TypeAvatar(accStyle(if (party.kind == 1) 2 else 1))
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(party.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    if (party.groupName.isNotBlank()) SoftChip(party.groupName, Color(0xFF546E7A))
+                                }
+                                BalanceView(party.balance)
+                            }
                         }
                     }
                 }
             }
         }
-        Column(Modifier.fillMaxWidth().background(BarBrush).padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("إجمالي عليهم: ${debit.money()}", color = Color.White, fontWeight = FontWeight.Bold)
-            Text("إجمالي لهم: ${credit.money()}", color = Color.White, fontWeight = FontWeight.Bold)
-        }
         Box(Modifier.padding(12.dp)) { PdfActions(spec) }
     }
 }
 
-/** المخزون المتبقي بالكمية والقيمة (بسعر التكلفة)، مع تصفية حسب المستودع. */
+/** المخزون المتبقي بالكمية والقيمة (بسعر التكلفة): تبويب لكل مستودع، ويُسحب بينها. */
 @Composable
 fun StockRemainingScreen(db: BosDatabase) {
     val ctx = LocalContext.current
     val items by db.items().observeAll().collectAsStateWithLifecycle(emptyList())
     val warehouses by db.warehouses().observeAll().collectAsStateWithLifecycle(emptyList())
     val stock by db.stock().observeAll().collectAsStateWithLifecycle(emptyList())
-    var wid by remember { mutableStateOf<Long?>(null) }   // null = كل المستودعات
-    val qtyOf = remember(items, stock, wid) {
-        if (wid == null) items.associate { it.id to it.quantity }
-        else stock.filter { it.warehouseId == wid }.associate { it.itemId to it.quantity }
-    }
-    val rows = items.filter { (qtyOf[it.id] ?: 0L) != 0L }
-    val total = rows.sumOf { Ledger.lineTotal(qtyOf[it.id] ?: 0L, it.costPrice) }
+    val pager = rememberPagerState(pageCount = { 1 + warehouses.size })
+    fun widOf(page: Int): Long? = if (page == 0) null else warehouses.getOrNull(page - 1)?.id
+    fun qtyMap(w: Long?): Map<Long, Long> =
+        if (w == null) items.associate { it.id to it.quantity } else stock.filter { it.warehouseId == w }.associate { it.itemId to it.quantity }
+
+    val curQty = remember(items, stock, warehouses, pager.currentPage) { qtyMap(widOf(pager.currentPage)) }
+    val curRows = items.filter { (curQty[it.id] ?: 0L) != 0L }
+    val total = curRows.sumOf { Ledger.lineTotal(curQty[it.id] ?: 0L, it.costPrice) }
+    val lowCount = curRows.count { it.minStock > 0 && (curQty[it.id] ?: 0L) <= it.minStock }
     val spec = PdfSpec(
         fileName = "stock-remaining.pdf", title = "المخزون المتبقي", subtitle = Prefs.header(ctx),
         headers = listOf("الصنف", "الكمية", "القيمة"),
-        rows = rows.map { listOf(it.name, "${(qtyOf[it.id] ?: 0L).money()} ${it.unit}", Ledger.lineTotal(qtyOf[it.id] ?: 0L, it.costPrice).money()) },
+        rows = curRows.map { listOf(it.name, "${(curQty[it.id] ?: 0L).money()} ${it.unit}", Ledger.lineTotal(curQty[it.id] ?: 0L, it.costPrice).money()) },
         footer = listOf("إجمالي القيمة: ${total.money()}"), weights = listOf(3f, 1.4f, 1.4f)
     )
+    val tabs = listOf("كل المستودعات") + warehouses.map { it.name }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(selected = wid == null, onClick = { wid = null }, label = { Text("الكل") })
-            warehouses.forEach { w -> FilterChip(selected = wid == w.id, onClick = { wid = w.id }, label = { Text(w.name) }) }
-        }
-        Row(Modifier.fillMaxWidth().background(BarBrush).padding(10.dp)) {
-            Text("الصنف", Modifier.weight(2.4f), color = Color.White, fontWeight = FontWeight.Bold)
-            Text("الكمية", Modifier.weight(1.2f), color = Color.White, fontWeight = FontWeight.Bold)
-            Text("القيمة", Modifier.weight(1.3f), color = Color.White, fontWeight = FontWeight.Bold)
-        }
-        if (rows.isEmpty()) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("لا يوجد مخزون") }
-        } else {
-            LazyColumn(Modifier.weight(1f)) {
-                items(rows, key = { it.id }) { i ->
-                    val q = qtyOf[i.id] ?: 0L
-                    Row(Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 10.dp, vertical = 8.dp)) {
-                        Text(i.name, Modifier.weight(2.4f), maxLines = 1)
-                        Text("${q.money()} ${i.unit}", Modifier.weight(1.2f), style = MaterialTheme.typography.bodySmall)
-                        Text(Ledger.lineTotal(q, i.costPrice).money(), Modifier.weight(1.3f), style = MaterialTheme.typography.bodySmall)
+        SummaryBar(
+            "عدد الأصناف" to curRows.size.toString(), "القيمة (التكلفة)" to total.money(), "منخفضة" to lowCount.toString(),
+            Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
+        )
+        SwipeTabs(tabs, pager, Modifier.weight(1f)) { page ->
+            val qty = remember(items, stock, warehouses, page) { qtyMap(widOf(page)) }
+            val pageRows = items.filter { (qty[it.id] ?: 0L) != 0L }
+            if (pageRows.isEmpty()) {
+                EmptyState(Icons.Filled.Inventory2, "لا يوجد مخزون")
+            } else {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(pageRows, key = { it.id }) { i ->
+                        val q = qty[i.id] ?: 0L
+                        val low = i.minStock > 0 && q <= i.minStock
+                        val c = if (q <= 0) DebitColor else if (low) Color(0xFFEF6C00) else CreditColor
+                        Card(
+                            Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White), elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                        ) {
+                            Row(Modifier.padding(12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                TypeAvatar(AccStyle(c, Icons.Filled.Inventory2))
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(i.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    Text("تكلفة الوحدة ${i.costPrice.money()}", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                                }
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text("${q.money()} ${i.unit}", fontWeight = FontWeight.Bold, color = c)
+                                    Text(Ledger.lineTotal(q, i.costPrice).money(), style = MaterialTheme.typography.labelMedium, color = Color.Gray)
+                                }
+                            }
+                        }
                     }
-                    Box(Modifier.fillMaxWidth().padding(0.dp).background(Color(0xFFEEEEEE)).padding(vertical = 0.5.dp))
                 }
             }
         }
-        Text("إجمالي القيمة (بسعر التكلفة): ${total.money()}", Modifier.fillMaxWidth().background(BarBrush).padding(14.dp), color = Color.White, fontWeight = FontWeight.Bold)
         Box(Modifier.padding(12.dp)) { PdfActions(spec) }
     }
 }

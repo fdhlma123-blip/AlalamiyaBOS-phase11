@@ -1,5 +1,13 @@
 package com.alalamiya.bos
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.pager.rememberPagerState
 import android.app.DatePickerDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -114,37 +122,51 @@ fun StatementScreen(db: BosDatabase, customerId: Long) {
             footer = listOf("الرصيد الحالي: ${c.balance.money()}"),
             weights = listOf(1.3f, 1.7f, 1f, 1f, 1.2f)
         )
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val totalDebit = rows.filter { it.delta > 0 }.sumOf { it.delta }
+        val totalCredit = rows.filter { it.delta < 0 }.sumOf { -it.delta }
+        val pst = accStyle(if (c.kind == 1) 2 else 1)
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp)) {
             item {
-                Card(Modifier.fillMaxWidth(), colors = WHITE_CARD) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(c.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        if (c.phone.isNotBlank()) Text("الهاتف: ${c.phone}")
-                        if (c.address.isNotBlank()) Text("العنوان: ${c.address}")
-                        Text(
-                            "الرصيد الحالي: ${c.balance.money()}" + if (c.balance > 0) "  (مدين)" else if (c.balance < 0) "  (دائن)" else "",
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                        Text("موعد السداد: " + (c.dueDate?.let { fmt.format(Date(it)) } ?: "غير محدد"))
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { editing = true }) { Text("تعديل") }
-                            OutlinedButton(onClick = {
-                                val cal = Calendar.getInstance()
-                                c.dueDate?.let { cal.timeInMillis = it }
-                                DatePickerDialog(ctx, { _, y, m, d ->
-                                    val t = Calendar.getInstance().apply { set(y, m, d, 23, 59, 0) }
-                                    scope.launch(Dispatchers.IO) { db.customers().update(c.copy(dueDate = t.timeInMillis)) }
-                                }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
-                            }) { Text("تحديد موعد سداد") }
-                            if (c.dueDate != null) {
-                                TextButton(onClick = { scope.launch(Dispatchers.IO) { db.customers().update(c.copy(dueDate = null)) } }) { Text("مسح الموعد") }
+                Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TypeAvatar(pst, 48.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(c.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                SoftChip(if (c.kind == 1) "مورد" else "عميل", pst.color)
+                                if (c.groupName.isNotBlank()) SoftChip(c.groupName, Color(0xFF546E7A))
+                                c.dueDate?.let { d ->
+                                    val late = d < System.currentTimeMillis() && c.balance > 0
+                                    SoftChip("السداد " + fmt.format(Date(d)), if (late) DebitColor else Color(0xFF546E7A))
+                                }
                             }
+                            val contact = listOf(c.phone, c.address).filter { it.isNotBlank() }.joinToString("  •  ")
+                            if (contact.isNotEmpty()) Text(contact, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                        }
+                    }
+                    SummaryBar(
+                        "إجمالي المدين" to totalDebit.money(), "إجمالي الدائن" to totalCredit.money(),
+                        "الرصيد" to (if (c.balance == 0L) "0" else balText(c.balance))
+                    )
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { editing = true }) { Text("تعديل") }
+                        OutlinedButton(onClick = {
+                            val cal = Calendar.getInstance()
+                            c.dueDate?.let { cal.timeInMillis = it }
+                            DatePickerDialog(ctx, { _, y, m, d ->
+                                val t = Calendar.getInstance().apply { set(y, m, d, 23, 59, 0) }
+                                scope.launch(Dispatchers.IO) { db.customers().update(c.copy(dueDate = t.timeInMillis)) }
+                            }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
+                        }) { Text("تحديد موعد سداد") }
+                        if (c.dueDate != null) {
+                            TextButton(onClick = { scope.launch(Dispatchers.IO) { db.customers().update(c.copy(dueDate = null)) } }) { Text("مسح الموعد") }
                         }
                     }
                 }
             }
             item {
-                Row(Modifier.fillMaxWidth().background(BosBlue).padding(8.dp)) {
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)).background(BarBrush).padding(8.dp)) {
                     listOf("التاريخ" to 1.3f, "البيان" to 1.7f, "مدين" to 1f, "دائن" to 1f, "الرصيد" to 1.2f).forEach { (t, w) ->
                         Text(t, Modifier.weight(w), color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
                     }
@@ -152,23 +174,28 @@ fun StatementScreen(db: BosDatabase, customerId: Long) {
             }
             item {
                 Row(Modifier.fillMaxWidth().background(Color(0xFFE3F0FF)).padding(8.dp)) {
-                    Text("", Modifier.weight(1.3f)); Text("رصيد سابق", Modifier.weight(1.7f), style = MaterialTheme.typography.bodySmall)
+                    Text("", Modifier.weight(1.3f)); Text("رصيد سابق", Modifier.weight(1.7f), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
                     Text("", Modifier.weight(1f)); Text("", Modifier.weight(1f))
-                    Text(opening.money(), Modifier.weight(1.2f), style = MaterialTheme.typography.bodySmall)
+                    Text(opening.money(), Modifier.weight(1.2f), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
                 }
             }
-            items(rows) { r ->
-                Row(Modifier.fillMaxWidth().background(Color.White).padding(8.dp)) {
+            if (rows.isEmpty()) item { EmptyState(Icons.Filled.Folder, "لا توجد حركات بعد") }
+            items(rows.size) { i ->
+                val r = rows[i]
+                Row(Modifier.fillMaxWidth().background(if (i % 2 == 0) Color.White else Color(0xFFF3F7FC)).padding(horizontal = 8.dp, vertical = 10.dp)) {
                     Text(fmt.format(Date(r.date)), Modifier.weight(1.3f), style = MaterialTheme.typography.bodySmall)
                     Text(r.label, Modifier.weight(1.7f), style = MaterialTheme.typography.bodySmall)
                     Text(if (r.delta > 0) r.delta.money() else "", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                     Text(if (r.delta < 0) (-r.delta).money() else "", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                    Text(r.running.money(), Modifier.weight(1.2f), style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        r.running.money(), Modifier.weight(1.2f), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium,
+                        color = if (r.running > 0) DebitColor else if (r.running < 0) CreditColor else NeutralColor
+                    )
                 }
             }
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("الرصيد الحالي: ${c.balance.money()}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("الرصيد الحالي: ${balText(c.balance)}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     PdfActions(spec)
                 }
             }
@@ -326,25 +353,34 @@ fun DueScreen(db: BosDatabase, onOpen: (Long) -> Unit) {
     val fmt = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
     val now = System.currentTimeMillis()
     if (list.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("لا توجد مواعيد سداد محددة. حدّد الموعد من كشف حساب العميل.")
-        }
+        EmptyState(Icons.Filled.Folder, "لا توجد مواعيد سداد محددة. حدّد الموعد من كشف حساب العميل.", Modifier.fillMaxSize())
     } else {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(list, key = { it.id }) { c ->
-                val due = c.dueDate ?: 0L
-                val late = due < now
-                Card(onClick = { onOpen(c.id) }, modifier = Modifier.fillMaxWidth(), colors = WHITE_CARD) {
-                    Row(Modifier.padding(12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(c.name, style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                (if (late) "متأخر منذ " else "الموعد: ") + fmt.format(Date(due)),
-                                color = if (late) MaterialTheme.colorScheme.error else Color.Unspecified,
-                                style = MaterialTheme.typography.bodySmall
-                            )
+        val lateCount = list.count { (it.dueDate ?: 0L) < now }
+        Column(Modifier.fillMaxSize()) {
+            SummaryBar(
+                "عدد المواعيد" to list.size.toString(), "المتأخرة" to lateCount.toString(),
+                "إجمالي المبالغ" to list.sumOf { it.balance }.money(), Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp)
+            )
+            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(list, key = { it.id }) { c ->
+                    val due = c.dueDate ?: 0L
+                    val late = due < now
+                    Card(
+                        onClick = { onOpen(c.id) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+                        colors = WHITE_CARD, elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                    ) {
+                        Row(Modifier.padding(12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            TypeAvatar(accStyle(if (c.kind == 1) 2 else 1))
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(c.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    SoftChip(if (late) "متأخر" else "قادم", if (late) DebitColor else CreditColor)
+                                    Text(fmt.format(Date(due)), style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                                }
+                            }
+                            BalanceView(c.balance)
                         }
-                        Text(c.balance.money(), style = MaterialTheme.typography.titleMedium)
                     }
                 }
             }
